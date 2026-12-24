@@ -1,0 +1,28 @@
+# Builds, tests and publishes a new version when a tag such as v0.2 is pushed.
+# GitHub's own machine publishes it, so the release doesn't show who made it.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: The tag matches the app's version
+        run: grep -q "version = \"${GITHUB_REF_NAME#v}\"" Sources/Shared/AppInfo.swift
+      - run: scripts/test.sh
+      - run: scripts/build.sh
+      - run: Tests/package_test.sh
+      - run: Tests/privacy_test.sh
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --tags --force
+          git tag -l --format='%(contents:body)' "$GITHUB_REF_NAME" > notes.md
+          gh release create "$GITHUB_REF_NAME" build/ClaudeisMetaba2.dmg --title "${GITHUB_REF_NAME#v}" --notes-file notes.md

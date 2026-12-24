@@ -1,0 +1,10 @@
+name: Idea or question
+description: Suggest an improvement or ask something
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+      description: Anyone can read what you post here, so leave out anything private.
+    validations:
+      required: true

@@ -1,0 +1,30 @@
+name: Something doesn't work
+description: Tell us what went wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for trying the app. Please look at [If something goes wrong](https://github.com/ClaudeisMetaba2/ClaudeisMetaba2#if-something-goes-wrong) first.
+        **Anyone can read what you post here**, so leave out anything private.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Say what you did, what you expected and what you saw. Screenshots help.
+    validations:
+      required: true
+  - type: input
+    id: mac
+    attributes:
+      label: Your Mac and macOS version
+      description: Click the Apple menu, then About This Mac.
+      placeholder: MacBook Pro M2, macOS 15.3
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Activity log
+      description: Choose Copy activity log from the app's menu and paste it here. It has times and reasons only, and nothing from your conversations. Skip this if the app doesn't open.
+      render: text

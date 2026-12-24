@@ -1,0 +1,19 @@
+ClaudeisMetaba2: how to install
+
+1. Drag ClaudeisMetaba2 onto the Applications folder in this window.
+
+2. Open ClaudeisMetaba2 from your Applications folder.
+   macOS will say "ClaudeisMetaba2" Not Opened. That's expected: this is a
+   free test version that Apple hasn't checked.
+   Click Done. Don't click the blue Move to Trash button.
+   Only continue if you got this file from someone you trust.
+
+3. Open System Settings, then Privacy & Security. Scroll down to
+   "ClaudeisMetaba2 was blocked" and click Open Anyway. Confirm.
+
+4. The app opens. Click Set up and type your Mac password.
+
+5. Click the moon icon at the top right of your screen and choose
+   "While Claude works". That's it.
+
+Full guide: https://github.com/ClaudeisMetaba2/ClaudeisMetaba2
