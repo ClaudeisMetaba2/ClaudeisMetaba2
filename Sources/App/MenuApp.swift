@@ -106,7 +106,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func updateIcon() {
         let symbol: String
-        if controller.needsSetup { symbol = "exclamationmark.triangle" }
+        if problem != nil { symbol = "exclamationmark.triangle" }
         else if controller.decision.hold { symbol = "cup.and.saucer.fill" }
         else if controller.mode == .off { symbol = "moon.zzz" }
         else { symbol = "cup.and.saucer" }
@@ -116,13 +116,18 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.button?.toolTip = "\(AppInfo.name). \(statusText)"
     }
 
-    private var statusText: String {
-        controller.needsSetup ? "Can't control sleep: setup needs fixing" : MenuText.status(controller.decision.reason)
+    private var statusText: String { problem ?? MenuText.status(controller.decision.reason) }
+
+    /// Something the user has to fix. Claude's lines can disappear later, for example when an old settings file is put back.
+    private var problem: String? {
+        if controller.needsSetup { return "Can't control sleep: setup needs fixing" }
+        guard controller.mode == .claude, !controller.decision.hold else { return nil }
+        return MenuText.problem(setup.claudeLink)
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         refresh()
-        MenuText.fill(menu, status: statusText, mode: controller.mode, needsSetup: controller.needsSetup, target: self, actions: .init(
+        MenuText.fill(menu, status: statusText, mode: controller.mode, needsSetup: problem != nil, target: self, actions: .init(
             fix: #selector(fixSetup), off: #selector(chooseOff), claude: #selector(chooseClaude), always: #selector(chooseHours(_:)),
             help: #selector(openHelp), copyLog: #selector(copyLog), remove: #selector(removeApp), quit: #selector(quit)))
     }
@@ -139,9 +144,13 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc private func chooseClaude() {
         choose(.claude)
-        if !setup.claudeInstalled {
+        switch setup.connectClaude() {
+        case .connected: updateIcon()
+        case .notInstalled:
             tell("Claude Code isn't on this Mac yet", "Install it and use it once, then choose While Claude works again. Until then, use Always on.")
-        } else if !setup.connectClaude() {
+        case .hooksOff:
+            tell("Claude Code's hooks are turned off", "The app needs them to see when Claude is working. Until they're on again, use Always on. Choose Help for what to do.")
+        case .disconnected, .unreadable:
             tell("Claude Code's settings file couldn't be changed", "It has something in it the app doesn't understand, so it was left alone. Until it's fixed, use Always on. Choose Help for what to do.")
         }
     }
@@ -155,7 +164,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Holds nothing private: times, modes and reasons only.
     @objc private func copyLog() {
         let report = "\(AppInfo.name) \(AppInfo.version), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)\n"
-            + "Mac: \(runForOutput("/usr/sbin/sysctl", ["-n", "hw.model"]))Permission: \(setup.hasPermission), Claude connected: \(setup.claude.isConnected)\n\n"
+            + "Mac: \(runForOutput("/usr/sbin/sysctl", ["-n", "hw.model"]))Permission: \(setup.hasPermission), Claude: \(setup.claudeLink)\n\n"
             + log.lines.suffix(200).joined(separator: "\n") + "\n"
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(report, forType: .string)

@@ -44,6 +44,8 @@ struct Policy {
     static let batteryFloor = 20
     static let batteryResume = 25
     static let heatDelay: TimeInterval = 2 * 60
+    /// A record further in the future than this is from before the clock was changed.
+    static let clockSlack: TimeInterval = 5 * 60
 
     private var lastActive: Date?
     private var batteryTripped = false
@@ -52,6 +54,7 @@ struct Policy {
 
     static func isActive(_ s: Session, now: Date) -> Bool {
         let age = now.timeIntervalSince(s.updated)
+        if age < -clockSlack { return false }
         switch s.state {
         case .working: return age < workingLimit
         case .background: return age < backgroundLimit
@@ -59,9 +62,10 @@ struct Policy {
         }
     }
 
-    mutating func decide(now: Date, mode: Mode, sessions: [Session], battery: Battery, heat: Heat) -> Decision {
+    /// `lidShut` means the lid is closed and no external display is in use.
+    mutating func decide(now: Date, mode: Mode, sessions: [Session], battery: Battery, heat: Heat, lidShut: Bool = false) -> Decision {
         updateBattery(battery)
-        updateHeat(heat, now: now)
+        updateHeat(heat, now: now, lidShut: lidShut)
 
         let active = sessions.filter { Self.isActive($0, now: now) }.count
         if active > 0 { lastActive = now }
@@ -92,11 +96,12 @@ struct Policy {
         if percent >= Self.batteryResume { batteryTripped = false }
     }
 
-    private mutating func updateHeat(_ heat: Heat, now: Date) {
+    private mutating func updateHeat(_ heat: Heat, now: Date, lidShut: Bool) {
         switch heat {
         case .normal:
             seriousSince = nil
-            heatTripped = false
+            // macOS wakes briefly by itself. In a closed bag that would start the heating again, so wait for the lid.
+            if !lidShut { heatTripped = false }
         case .serious:
             let since = seriousSince ?? now
             seriousSince = since

@@ -23,10 +23,11 @@ flowchart LR
 |---|---|
 | `pmset disablesleep` | It's the only setting that overrides the lid. `caffeinate` and power assertions don't |
 | A sudoers rule for two exact commands | `disablesleep` needs root. This avoids a password prompt every time and allows nothing else |
-| `launchd` runs the app | macOS remembers `disablesleep` even after a restart. After a crash, `launchd` restarts the app, which puts normal sleep back |
+| `launchd` runs the app | macOS remembers `disablesleep` even after a restart. After a crash, `launchd` restarts the app, which puts normal sleep back. After a forced restart, that happens when the user logs in |
+| No waking up again after overheating with the lid closed | macOS wakes briefly by itself. In a bag, that would start the heating again |
 | Setup and removal happen inside the app | The people using it shouldn't need Terminal |
 | The helper is copied to Application Support | Claude's settings keep working if the app is moved or updated |
-| A JSON editor of our own | It keeps the order and formatting of the user's settings file. It refuses files it can't read, rather than guessing |
+| A JSON editor of our own | It keeps the order and the exact text of every value in the user's settings file, though spacing may change. It refuses anything that isn't strict JSON, as Claude Code does, rather than guessing |
 | Claude Code 2.1.335 or later | `Interrupt` was added then. Older versions ignore it but show a warning at start, and the app notices a cancelled turn late |
 
 The time, battery and heat limits are at the top of `Policy` in [Policy.swift](Sources/Shared/Policy.swift). If you change one, update the README too.
@@ -72,7 +73,7 @@ If you change the welcome window or the menu, run `scripts/pictures.sh` to remak
 3. Commit and push, then push a tag with a short note on what changed:
 
    ```bash
-   git tag -a v0.3 -m "0.3" -m "What changed" && git push origin v0.3
+   git tag -a v0.4 -m "0.4" -m "What changed" && git push origin v0.4
    ```
 
    GitHub then builds the app, runs the automatic tests and publishes the release. See [release.yml](.github/workflows/release.yml).

@@ -32,9 +32,9 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
 
     private func setUp() {
         do {
-            let connected = try setup.install()
+            let link = try setup.install()
             guard setup.start() else { model.stage = .failed("The app couldn't be started. Restart your Mac and try again."); return }
-            model.stage = .finished(claudeInstalled: setup.claudeInstalled, claudeConnected: connected)
+            model.stage = .finished(link)
         } catch Setup.Problem.cancelled {
             model.stage = .ready
         } catch Setup.Problem.permissionRefused(let reason) {

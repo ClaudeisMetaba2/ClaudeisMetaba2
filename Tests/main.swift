@@ -1,5 +1,10 @@
 import Foundation
 
+// A test that never ends is a failure too.
+setvbuf(stdout, nil, _IONBF, 0)
+signal(SIGALRM) { _ in print("FAIL: a test got stuck"); exit(1) }
+alarm(60)
+
 var failures = 0, checks = 0
 func check(_ ok: Bool, _ what: String) {
     checks += 1
@@ -34,6 +39,8 @@ do {
     check(!Policy.isActive(session(.working), now: t0 + 31 * minute), "silent for 31 min is finished")
     check(Policy.isActive(session(.background), now: t0 + 359 * minute), "background at 5h59")
     check(!Policy.isActive(session(.background), now: t0 + 361 * minute), "background limit is 6h")
+    check(Policy.isActive(session(.working), now: t0 - 1 * minute), "a small clock correction doesn't matter")
+    check(!Policy.isActive(session(.working), now: t0 - 60 * minute), "a record from the future doesn't count: the clock was changed")
 }
 do {
     var p = Policy()
@@ -81,13 +88,13 @@ do {
 
 // MARK: Controller
 final class FakeMac: PowerSystem {
-    var disabled = false, lid = false, causesSleep = true, permitted = true
+    var disabled = false, lid = false, causesSleep = true, permitted = true, slow = false
     var level = Battery(percent: 80, onBattery: true), temperature = Heat.normal
     var actions: [String] = []
     /// Real commands take a moment, and a lid or Claude event can arrive while one is running.
     var duringCommand: () -> Void = {}
     func sleepDisabled() -> Bool { disabled }
-    func setSleepDisabled(_ on: Bool) -> Bool { actions.append(on ? "hold" : "release"); duringCommand(); if permitted { disabled = on }; return permitted }
+    func setSleepDisabled(_ on: Bool) -> Bool { actions.append(on ? "hold" : "release"); duringCommand(); if permitted { disabled = on }; return permitted && !slow }
     func lidClosed() -> Bool { lid }
     func lidCausesSleep() -> Bool { causesSleep }
     func battery() -> Battery { level }
@@ -124,6 +131,43 @@ do {
     check(r.step() == [], "external display: leaves the screens alone")
     r.sessions = []
     check(r.step(6) == ["release"], "external display: never forces sleep")
+}
+do {
+    let r = Rig(); r.sessions = [session(.working)]; r.mac.causesSleep = false; r.mac.lid = true; _ = r.step(); r.mac.causesSleep = true
+    check(r.step() == ["screen off"], "external display unplugged with the lid closed: screen off")
+    check(r.step() == [], "and only once")
+    r.mac.lid = false
+    check(r.step() == ["screen on"], "then the lid opens: screen on")
+}
+do {
+    let r = Rig(); r.app.setMode(.always(until: nil)); r.mac.lid = true; _ = r.step(); r.mac.temperature = .critical
+    check(r.step() == ["release", "sleep"], "too hot with the lid closed: sleeps")
+    r.mac.temperature = .normal
+    check(r.step(5) == [], "cooled down with the lid still closed: stays asleep, it may be in a bag")
+    r.mac.lid = false
+    check(r.step() == ["hold"], "lid opened after cooling down: stays awake again")
+}
+do {
+    let r = Rig(); r.app.setMode(.always(until: nil)); r.mac.causesSleep = false; r.mac.lid = true; _ = r.step(); r.mac.temperature = .critical; _ = r.step()
+    r.mac.temperature = .normal
+    check(r.step(5) == ["hold"], "cooled down at a desk with an external display: carries on")
+}
+do {
+    let r = Rig(); r.sessions = [session(.working)]; _ = r.step(); r.mac.lid = true; _ = r.step(); r.sessions = []; r.mac.slow = true
+    check(r.step(6) == ["release"], "macOS confirms late: doesn't sleep before it's sure")
+    r.mac.slow = false
+    check(r.step(0.2) == ["sleep"], "then sleeps at the next check")
+    check(r.step(0.2) == [], "and only once")
+}
+do {
+    let r = Rig(); r.sessions = [session(.working)]; _ = r.step(); r.mac.lid = true; _ = r.step(); r.sessions = []; r.mac.slow = true; _ = r.step(6)
+    r.mac.slow = false; r.mac.lid = false; _ = r.step(0.2); r.mac.lid = true
+    check(r.step(0.2) == [], "lid opened meanwhile: the late sleep is forgotten")
+}
+do {
+    let r = Rig(); r.sessions = [session(.working)]; _ = r.step(); r.sessions = []; r.mac.slow = true; _ = r.step(6)
+    r.mac.slow = false; _ = r.step(0.1); r.sessions = [session(.working, r.time)]
+    check(r.step(0.1) == ["hold"], "a late confirmation doesn't delay the next change")
 }
 do {
     let r = Rig(); r.sessions = [session(.working)]; _ = r.step(); r.mac.lid = true; _ = r.step(); r.mac.level = battery(19)
@@ -217,9 +261,9 @@ do {
     """
     put(original)
     try! FileManager.default.setAttributes([.posixPermissions: 0o640], ofItemAtPath: file.path)
-    check(!settings.isConnected, "not connected at first")
+    check(settings.link == .disconnected, "not connected at first")
     try! settings.connect(); try! settings.connect()
-    check(settings.isConnected && ours() == 6, "connecting twice adds each line once")
+    check(settings.link == .connected && ours() == 6, "connecting twice adds each line once")
     check(get().contains("\"zebra\": 1.50,\n  \"path\": \"a\\/b \\u00e9 قهوة\""), "other settings keep their order and exact text")
     check((try! FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions]) as! Int == 0o640, "file permissions kept")
     let backups = try! FileManager.default.contentsOfDirectory(atPath: dir.path).filter { $0.contains(".backup-") }
@@ -230,10 +274,20 @@ do {
     try! settings.disconnect()
     check(get() == original, "disconnecting restores the file exactly")
 
-    for broken in ["{ \"a\": 1, // note\n }", "[1]", "{\"hooks\": []}", "{\"hooks\": {\"Stop\": {}}}", "{\"a\":"] {
+    for broken in ["{ \"a\": 1, // note\n }", "[1]", "{\"hooks\": []}", "{\"hooks\": {\"Stop\": {}}}", "{\"a\":",
+                   // Apple's JSON reader accepts an extra comma. Claude Code doesn't.
+                   #"{"model": "opus",}"#, #"{"permissions": {"allow": ["Bash(ls)",]}}"#, #"{"hooks": {"Stop": [{"hooks": []},]}}"#,
+                   #"{"a": [{"b": 1,}], "c": [{"d": "e"}]}"#, #"{"hooks":[{"k":1,}],"x":{"a":[1,"b"],"c":"d"}}"#] {
         put(broken)
         check((try? settings.connect()) == nil && get() == broken, "left alone: \(broken)")
+        check((try? settings.disconnect()) == nil && get() == broken, "left alone when removing: \(broken)")
     }
+    put(#"{"disableAllHooks": true}"#); try! settings.connect()
+    check(settings.link == .hooksOff, "not connected while Claude's hooks are turned off")
+    let once = get(); try! settings.connect(); check(get() == once && ours() == 6, "and our lines are still added only once")
+    put(#"{"disableAllHooks": false}"#); try! settings.connect(); check(settings.link == .connected, "hooks explicitly left on is fine")
+    put("{}"); check(settings.link == .disconnected, "notices when an old settings file is put back")
+    put("{oops"); check(settings.link == .unreadable, "notices a settings file with a mistake")
     put(""); try! settings.connect(); check(ours() == 6, "an empty file works")
     try! FileManager.default.removeItem(at: file); try! settings.connect(); check(ours() == 6, "a missing file is created")
     try! settings.disconnect(); check(get() == "{}\n", "nothing of ours is left behind")
@@ -242,7 +296,7 @@ do {
     try! "{}".write(to: real, atomically: true, encoding: .utf8)
     try! FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
     try! ClaudeSettings(file: link).connect()
-    check((try? FileManager.default.destinationOfSymbolicLink(atPath: link.path)) != nil && ClaudeSettings(file: real).isConnected, "a linked settings file stays a link")
+    check((try? FileManager.default.destinationOfSymbolicLink(atPath: link.path)) != nil && ClaudeSettings(file: real).link == .connected, "a linked settings file stays a link")
 }
 
 // MARK: Setup files
@@ -255,8 +309,20 @@ do {
     let rule = home.appendingPathComponent("rule"); try! (setup.rule + "\n").write(to: rule, atomically: true, encoding: .utf8)
     check(run("/usr/sbin/visudo", ["-cqf", rule.path]) == 0, "macOS accepts the permission file")
     check(run("/bin/sh", ["-n", "-c", setup.grantCommand]) == 0 && run("/bin/sh", ["-n", "-c", setup.revokeCommand]) == 0, "admin commands are valid")
-    check(!setup.claudeInstalled && setup.connectClaude(), "Claude Code missing is not an error")
+    // Stand-ins for the real commands: at the moment sleep is restored, can the app still turn it off again?
+    let permission = home.appendingPathComponent("permission").path, pmset = home.appendingPathComponent("pmset").path, seen = home.appendingPathComponent("seen")
+    try! "#!/bin/sh\n[ -e '\(permission)' ] && echo still allowed > '\(seen.path)' || echo \"$@\" > '\(seen.path)'\n".write(toFile: pmset, atomically: true, encoding: .utf8)
+    try! "x".write(toFile: permission, atomically: true, encoding: .utf8)
+    run("/bin/chmod", ["+x", pmset])
+    run("/bin/sh", ["-c", setup.revokeCommand.replacingOccurrences(of: "/usr/bin/pmset", with: pmset).replacingOccurrences(of: AppInfo.permissionFile, with: permission)])
+    check((try? String(contentsOf: seen, encoding: .utf8)) == "-a disablesleep 0\n", "removing takes the permission away before it restores sleep")
+    check(setup.claudeLink == .notInstalled && setup.connectClaude() == .notInstalled, "Claude Code missing is not an error")
     check(!FileManager.default.fileExists(atPath: setup.paths.claudeFolder.path), "and no Claude folder is invented")
+    let other = Setup(paths: Paths(home: home.appendingPathComponent("other")), userID: 501)
+    try! FileManager.default.createDirectory(at: other.paths.claudeFolder, withIntermediateDirectories: true)
+    check(other.claudeLink == .disconnected && other.connectClaude() == .connected, "setup connects Claude Code")
+    try! "{oops".write(to: other.paths.claudeSettings, atomically: true, encoding: .utf8)
+    check(other.connectClaude() == .unreadable, "setup says when Claude's settings can't be changed")
     let app = URL(fileURLWithPath: "/Applications/\(AppInfo.name).app")
     try! setup.writeLoginItem(app: app)
     check(run("/usr/bin/plutil", ["-lint", "-s", setup.paths.loginItem.path]) == 0, "the login item is valid")
@@ -265,6 +331,13 @@ do {
     check(FileManager.default.isExecutableFile(atPath: setup.paths.hookHelper.path), "the helper can run")
     check(Setup.isInApplications(app), "Applications is the right place")
     check(!Setup.isInApplications(URL(fileURLWithPath: "/Volumes/X/A.app")) && !Setup.isInApplications(URL(fileURLWithPath: "/private/var/folders/x/AppTranslocation/y/d/A.app")), "the disk image and Downloads are not")
+}
+
+// MARK: Menu
+do {
+    check(MenuText.problem(.connected) == nil && MenuText.problem(.notInstalled) == nil, "no warning when Claude is connected or isn't on this Mac")
+    let warnings = [ClaudeLink.disconnected, .hooksOff, .unreadable].compactMap(MenuText.problem)
+    check(Set(warnings).count == 3 && warnings.allSatisfy { $0.hasPrefix("Can't see Claude: ") }, "a different warning for each way Claude can be cut off")
 }
 
 print("\(checks - failures) of \(checks) checks passed")

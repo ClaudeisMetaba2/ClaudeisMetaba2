@@ -12,9 +12,8 @@ indirect enum OrderedJSON: Equatable {
     static func parse(_ text: String) -> OrderedJSON? {
         guard (try? JSONSerialization.jsonObject(with: Data(text.utf8))) is [String: Any] else { return nil }
         var parser = Parser(bytes: Array(text.utf8))
-        let value = parser.value()
-        if case .object = value { return value }
-        return nil
+        guard let value = parser.value(), parser.isAtEnd, case .object = value else { return nil }
+        return value
     }
 
     static func string(_ text: String) -> OrderedJSON { .raw(quote(text)) }
@@ -71,57 +70,67 @@ indirect enum OrderedJSON: Equatable {
         }
     }
 
-    /// Only ever sees text that JSONSerialization has already accepted.
+    /// Stops with nil at anything unexpected. Apple's reader is more forgiving than Claude Code's, for example about an extra comma.
     private struct Parser {
         let bytes: [UInt8]
         var at = 0
 
         init(bytes: [UInt8]) { self.bytes = bytes }
 
+        var isAtEnd: Bool { mutating get { skipSpace(); return at == bytes.count } }
+
+        private static func isSpace(_ b: UInt8) -> Bool { b == 0x20 || b == 0x09 || b == 0x0A || b == 0x0D }
+
         private mutating func skipSpace() {
-            while at < bytes.count, [0x20, 0x09, 0x0A, 0x0D].contains(bytes[at]) { at += 1 }
+            while at < bytes.count, Self.isSpace(bytes[at]) { at += 1 }
         }
-        private mutating func take(_ c: Character) -> Bool {
+        private mutating func take(_ c: Unicode.Scalar) -> Bool {
             skipSpace()
-            guard at < bytes.count, bytes[at] == c.asciiValue! else { return false }
+            guard at < bytes.count, bytes[at] == UInt8(ascii: c) else { return false }
             at += 1
             return true
         }
         private func slice(from start: Int) -> String { String(decoding: bytes[start..<at], as: UTF8.self) }
 
-        private mutating func stringToken() -> String {
+        private mutating func stringToken() -> String? {
             skipSpace()
             let start = at
-            at += 1
+            guard take("\"") else { return nil }
             while at < bytes.count, bytes[at] != UInt8(ascii: "\"") { at += bytes[at] == UInt8(ascii: "\\") ? 2 : 1 }
-            at = min(at + 1, bytes.count)
+            guard at < bytes.count else { return nil }
+            at += 1
             return slice(from: start)
         }
 
-        mutating func value() -> OrderedJSON {
+        /// A number, true, false or null.
+        private mutating func word() -> String? {
+            let start = at
+            while at < bytes.count, !Self.isSpace(bytes[at]), !",:[]{}\"".utf8.contains(bytes[at]) { at += 1 }
+            return at > start ? slice(from: start) : nil
+        }
+
+        mutating func value() -> OrderedJSON? {
             if take("{") {
                 var members: [Member] = []
-                while !take("}"), at < bytes.count {
-                    _ = take(",")
-                    let key = stringToken()
-                    _ = take(":")
-                    members.append(Member(key: key, value: value()))
-                }
-                return .object(members)
+                if take("}") { return .object(members) }
+                repeat {
+                    guard let key = stringToken(), take(":"), let value = value() else { return nil }
+                    members.append(Member(key: key, value: value))
+                } while take(",")
+                return take("}") ? .object(members) : nil
             }
             if take("[") {
                 var items: [OrderedJSON] = []
-                while !take("]"), at < bytes.count {
-                    _ = take(",")
-                    items.append(value())
-                }
-                return .array(items)
+                if take("]") { return .array(items) }
+                repeat {
+                    guard let item = value() else { return nil }
+                    items.append(item)
+                } while take(",")
+                return take("]") ? .array(items) : nil
             }
             skipSpace()
-            if at < bytes.count, bytes[at] == UInt8(ascii: "\"") { return .raw(stringToken()) }
-            let start = at
-            while at < bytes.count, ![0x20, 0x09, 0x0A, 0x0D, 0x2C, 0x5D, 0x7D].contains(bytes[at]) { at += 1 }
-            return .raw(slice(from: start))
+            let isString = at < bytes.count && bytes[at] == UInt8(ascii: "\"")
+            return (isString ? stringToken() : word()).map { .raw($0) }
         }
     }
 }

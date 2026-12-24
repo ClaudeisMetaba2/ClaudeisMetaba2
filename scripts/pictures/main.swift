@@ -117,9 +117,10 @@ for (symbol, file) in [("moon.zzz", "icon-off.png"), ("cup.and.saucer", "icon-id
     iconPicture(symbol, file)
 }
 if CommandLine.arguments.contains("--all") {
-    picture(.finished(claudeInstalled: true, claudeConnected: true), "finished.png")
+    picture(.finished(.connected), "finished.png")
     picture(.moveToApplications, "move.png"); picture(.alreadyRunning, "running.png")
-    picture(.finished(claudeInstalled: true, claudeConnected: false), "not-connected.png")
+    picture(.finished(.unreadable), "not-connected.png")
+    picture(.finished(.hooksOff), "hooks-off.png")
     picture(.failed("The permission wasn't given, so nothing was changed.\n\nmacOS didn't accept the permission. Your company may manage this Mac."), "failed.png")
 }
 // A click anywhere closes the menu early, so try a few times.

@@ -12,16 +12,18 @@ struct ClaudeSettings {
     let file: URL
     var now: () -> Date = Date.init
 
-    var isConnected: Bool {
-        guard let settings = try? read() else { return false }
-        return Self.events.allSatisfy { event in
-            Self.items(settings["hooks"]?[event]).contains { Self.items($0["hooks"]).contains(where: Self.isOurs) }
-        }
+    /// Reads the file each time, because Claude Code and people change it too.
+    var link: ClaudeLink {
+        do {
+            guard let settings = try read(), Self.hasAllOurs(settings) else { return .disconnected }
+            return settings["disableAllHooks"] == .raw("true") ? .hooksOff : .connected
+        } catch { return .unreadable }
     }
 
     func connect() throws {
-        guard !isConnected else { return }
-        var settings = Self.removingOurs(try read() ?? .object([]))
+        let current = try read() ?? .object([])
+        if Self.hasAllOurs(current) { return }
+        var settings = Self.removingOurs(current)
         var hooks = settings["hooks"] ?? .object([])
         let entry = OrderedJSON.object([
             .init(key: "\"type\"", value: .string("command")),
@@ -46,6 +48,10 @@ struct ClaudeSettings {
     private static func items(_ json: OrderedJSON?) -> [OrderedJSON] {
         if case .array(let items)? = json { return items }
         return []
+    }
+
+    private static func hasAllOurs(_ settings: OrderedJSON) -> Bool {
+        events.allSatisfy { event in items(settings["hooks"]?[event]).contains { items($0["hooks"]).contains(where: isOurs) } }
     }
 
     private static func isOurs(_ hook: OrderedJSON) -> Bool {

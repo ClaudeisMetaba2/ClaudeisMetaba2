@@ -17,6 +17,16 @@ enum MenuText {
         }
     }
 
+    /// Why the app can't tell when Claude is working, or nil when it can.
+    static func problem(_ link: ClaudeLink) -> String? {
+        switch link {
+        case .connected, .notInstalled: return nil
+        case .disconnected: return "Can't see Claude: setup needs fixing"
+        case .hooksOff: return "Can't see Claude: its hooks are turned off"
+        case .unreadable: return "Can't see Claude: its settings file has a mistake"
+        }
+    }
+
     static func fill(_ menu: NSMenu, status: String, mode: Mode, needsSetup: Bool, target: AnyObject?, actions: Actions) {
         func add(_ title: String, _ action: Selector?, on: Bool = false, tag: Int = 0, to menu: NSMenu) {
             let entry = menu.addItem(withTitle: title, action: action, keyEquivalent: "")

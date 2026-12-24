@@ -14,6 +14,7 @@ struct Setup {
     private var job: String { "gui/\(userID)/\(AppInfo.id)" }
     var claude: ClaudeSettings { ClaudeSettings(file: paths.claudeSettings) }
     var claudeInstalled: Bool { FileManager.default.fileExists(atPath: paths.claudeFolder.path) }
+    var claudeLink: ClaudeLink { claudeInstalled ? claude.link : .notInstalled }
 
     // MARK: Permission
 
@@ -33,7 +34,8 @@ struct Setup {
         && /usr/bin/install -m 0440 -o root -g wheel "$t" \(AppInfo.permissionFile); r=$?; /bin/rm -f "$t"; exit $r
         """
     }
-    var revokeCommand: String { "/usr/bin/pmset -a disablesleep 0; /bin/rm -f \(AppInfo.permissionFile)" }
+    /// Takes the permission away first, so nothing can turn lid sleep off again after it's restored.
+    var revokeCommand: String { "/bin/rm -f \(AppInfo.permissionFile); /usr/bin/pmset -a disablesleep 0" }
 
     /// Shows the standard macOS password window. The app never sees the password.
     private func runAsAdministrator(_ command: String, why: String) throws {
@@ -56,8 +58,8 @@ struct Setup {
             && FileManager.default.isExecutableFile(atPath: paths.hookHelper.path) && hasPermission
     }
 
-    /// Returns false if Claude Code's settings couldn't be changed. Everything else still works then.
-    func install() throws -> Bool {
+    /// Returns how Claude Code is connected. Everything else works even if it isn't.
+    func install() throws -> ClaudeLink {
         if !hasPermission {
             try runAsAdministrator(grantCommand, why: "\(AppInfo.name) needs permission to turn lid sleep on and off.")
             guard hasPermission else { throw Problem.permissionRefused("macOS didn't accept the permission. Your company may manage this Mac.") }
@@ -77,10 +79,9 @@ struct Setup {
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: paths.hookHelper.path)
     }
 
-    /// True when Claude Code is connected, or isn't on this Mac yet.
-    func connectClaude() -> Bool {
-        guard claudeInstalled else { return true }
-        do { try claude.connect(); return true } catch { return false }
+    func connectClaude() -> ClaudeLink {
+        guard claudeInstalled else { return .notInstalled }
+        do { try claude.connect(); return claude.link } catch { return .unreadable }
     }
 
     func writeLoginItem(app: URL = Bundle.main.bundleURL) throws {

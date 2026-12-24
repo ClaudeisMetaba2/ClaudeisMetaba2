@@ -64,7 +64,7 @@ When **Always on** ends, or you restart your Mac, the app goes back to your last
 | <img src="images/icon-off.png" width="36" alt="Moon"> | Moon | Off |
 | <img src="images/icon-idle.png" width="36" alt="Empty cup"> | Empty cup | On, but your Mac can sleep: Claude isn't working, the battery is low, or the Mac is too hot |
 | <img src="images/icon-awake.png" width="36" alt="Full cup"> | Full cup | Your Mac is being kept awake |
-| <img src="images/icon-fix.png" width="36" alt="Warning triangle"> | Warning triangle | Setup needs fixing. Click it and choose **Fix setup…** |
+| <img src="images/icon-fix.png" width="36" alt="Warning triangle"> | Warning triangle | Something needs fixing. Click it: the first line says what, and **Fix setup…** often solves it |
 
 The first line of the menu always says what the app is doing and why.
 
@@ -73,8 +73,9 @@ The first line of the menu always says what the app is doing and why.
 **Keeping your Mac safe**
 - **Bags and heat:** a working Mac gets warm. Choose **Off** before you put it in a bag, unless you really need Claude to keep going.
 - **Battery:** below 20%, the app lets your Mac sleep. It starts again when you plug in or reach 25%.
-- **Too hot:** the app also lets your Mac sleep if macOS says it's overheating.
+- **Too hot:** the app also lets your Mac sleep if macOS says it's overheating. If the lid is closed, your Mac then stays asleep until you open it.
 - **Lock screen:** in **System Settings → Lock Screen**, set "Require password" to **Immediately**, so nobody can open the lid and use your Mac.
+- **Shared Macs:** set the app up in one account only. Two accounts using it at once get in each other's way.
 
 **When Claude may still stop**
 - **No internet:** Claude needs it. If you lose your Wi-Fi, Claude may stop, and you may have to ask it to continue.
@@ -96,9 +97,12 @@ The first line of the menu always says what the app is doing and why.
 | Claude Code shows a warning about "Interrupt" when it starts | Your Claude Code is older than 2.1.335. Run `claude update` in the terminal |
 | Your Mac slept while Claude was working | Check that **While Claude works** is ticked, then read [When Claude may still stop](#good-to-know). The last lines of the activity log say why it slept |
 | Your Mac won't sleep | Look at the first line of the menu to see why, or choose **Off** |
+| Your Mac shut down or restarted by itself while it was being kept awake | Log in once. Normal sleep comes back when the app opens. Until then, your Mac may stay awake with the lid closed |
 | Your Mac won't sleep and the app is gone | Open the Terminal app, paste `sudo pmset -a disablesleep 0`, press Return and type your password |
 | You put the app in the Trash without using **Remove** | [Install](#install) it again, then choose **Remove** from its menu |
-| "Claude Code's settings file couldn't be changed" | Ask Claude Code: "Check that ~/.claude/settings.json is valid JSON, and fix it." Then choose **While Claude works** again |
+| "Claude Code's settings file couldn't be changed" or "its settings file has a mistake" | Ask Claude Code: "Check that ~/.claude/settings.json is valid JSON, and fix it." Then choose **While Claude works** again |
+| "Can't see Claude: setup needs fixing" | Choose **While Claude works** again. This can happen after you put back an old copy of Claude Code's settings |
+| "Can't see Claude: its hooks are turned off" | Ask Claude Code: "Remove disableAllHooks from ~/.claude/settings.json." On a company Mac, check with your IT team first |
 
 **Still stuck?** Choose **Copy activity log** from the menu and paste it into a message to the person who shared the app with you. You can also [report a problem](../../issues/new/choose) here. That needs a free GitHub account, and anyone can read what you post.
 
@@ -114,7 +118,7 @@ Everything it saves stays on your Mac, in `~/Library/Application Support/Claudei
 
 ## What it changes on your Mac
 
-- **A permission** that lets it run two commands without your password: lid sleep on, and lid sleep off. Nothing else.
+- **A permission** to run two commands without your password: lid sleep on, and lid sleep off. Other programs in your account can use those two as well, but it allows nothing else.
 - **A few lines in Claude Code's settings** (`~/.claude/settings.json`). Your other settings stay as they are, and a backup is saved next to the file first.
 - **A login item**, so it opens when you log in.
 

@@ -3,7 +3,7 @@ import SwiftUI
 enum WelcomeStage: Equatable {
     case moveToApplications
     case ready
-    case finished(claudeInstalled: Bool, claudeConnected: Bool)
+    case finished(ClaudeLink)
     case alreadyRunning
     case failed(String)
 }
@@ -55,19 +55,18 @@ struct WelcomeView: View {
                 point("power", "Open the app when you log in")
             }
             note("To undo all of this, choose Remove \(AppInfo.name) from the app's menu.")
-        case .finished(let installed, let connected):
+        case .finished(let link):
             heading("You're all set")
             VStack(alignment: .leading, spacing: 10) {
                 point("moon.zzz", "Click the moon icon at the top right of your screen")
-                point("checkmark", installed ? "Choose While Claude works" : "Choose Always on to try it")
+                point("checkmark", link == .connected ? "Choose While Claude works" : "Choose Always on to try it")
                 point("laptopcomputer", "Close the lid and go")
             }
-            if !installed {
-                note("Claude Code isn't on this Mac yet. After you install it, choose While Claude works.")
-            } else if !connected {
-                note("Claude Code's settings file couldn't be changed, so only Always on works for now. See Help in the app's menu.")
-            } else {
-                note("Don't leave Claude working inside a closed bag. The Mac can get hot.")
+            switch link {
+            case .connected: note("Don't leave Claude working inside a closed bag. The Mac can get hot.")
+            case .notInstalled: note("Claude Code isn't on this Mac yet. After you install it, choose While Claude works.")
+            case .hooksOff: note("Hooks are turned off in Claude Code's settings, so only Always on works for now. See Help in the app's menu.")
+            case .disconnected, .unreadable: note("Claude Code's settings file couldn't be changed, so only Always on works for now. See Help in the app's menu.")
             }
         case .alreadyRunning:
             heading("The app is already running")
